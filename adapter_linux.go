@@ -122,11 +122,11 @@ func Open(path, osdName string) (*Adapter, error) {
 	a := &Adapter{f: f, fd: f.Fd()}
 	mode := uint32(cecModeInitiator | cecModeFollower)
 	if err := ioctl(a.fd, cecSMode, unsafe.Pointer(&mode)); err != nil {
-		f.Close()
+		_ = f.Close()
 		return nil, fmt.Errorf("cec: set mode: %w", err)
 	}
 	if err := a.claim(osdName); err != nil {
-		f.Close()
+		_ = f.Close()
 		return nil, err
 	}
 	return a, nil
