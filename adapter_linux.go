@@ -195,7 +195,11 @@ func (a *Adapter) Receive(ctx context.Context) (*Msg, *State, error) {
 		if n == 0 {
 			continue
 		}
-		if fds[0].Revents&unix.POLLPRI != 0 {
+		event, msg, err := classifyRevents(fds[0].Revents)
+		if err != nil {
+			return nil, nil, err
+		}
+		if event {
 			var ev cecEvent
 			if err := ioctl(a.fd, cecDQEvent, unsafe.Pointer(&ev)); err == nil && ev.Event == cecEventStateChange {
 				// state_change: phys_addr (u16) then log_addr_mask (u16).
@@ -207,7 +211,7 @@ func (a *Adapter) Receive(ctx context.Context) (*Msg, *State, error) {
 				return nil, &st, nil
 			}
 		}
-		if fds[0].Revents&unix.POLLIN != 0 {
+		if msg {
 			var cm cecMsg
 			if err := ioctl(a.fd, cecReceive, unsafe.Pointer(&cm)); err != nil {
 				if errors.Is(err, unix.EAGAIN) {
@@ -224,10 +228,26 @@ func (a *Adapter) Receive(ctx context.Context) (*Msg, *State, error) {
 			}
 			return &m, nil, nil
 		}
-		if fds[0].Revents&(unix.POLLERR|unix.POLLHUP) != 0 {
-			return nil, nil, errors.New("cec: device error")
-		}
 	}
+}
+
+// errDevice reports POLLERR or POLLHUP with nothing left to read.
+var errDevice = errors.New("cec: device error")
+
+// classifyRevents decides what Receive does with one poll result: dequeue
+// an event (POLLPRI), read a message (POLLIN), or fail. POLLNVAL means the
+// fd was closed under us, which is reported as os.ErrClosed so callers can
+// tell a deliberate Close from a device fault.
+func classifyRevents(revents int16) (event, msg bool, err error) {
+	if revents&unix.POLLNVAL != 0 {
+		return false, false, fmt.Errorf("cec: receive: %w", os.ErrClosed)
+	}
+	event = revents&unix.POLLPRI != 0
+	msg = revents&unix.POLLIN != 0
+	if !event && !msg && revents&(unix.POLLERR|unix.POLLHUP) != 0 {
+		return false, false, errDevice
+	}
+	return event, msg, nil
 }
 
 // Transmit implements Transport. It does not wait for the bus acknowledgment.

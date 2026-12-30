@@ -1,0 +1,41 @@
+//go:build linux
+
+package cec
+
+import (
+	"errors"
+	"os"
+	"testing"
+
+	"golang.org/x/sys/unix"
+)
+
+func TestClassifyRevents(t *testing.T) {
+	tests := []struct {
+		name       string
+		revents    int16
+		event, msg bool
+		err        error
+	}{
+		{"none", 0, false, false, nil},
+		{"in", unix.POLLIN, false, true, nil},
+		{"pri", unix.POLLPRI, true, false, nil},
+		{"in+pri", unix.POLLIN | unix.POLLPRI, true, true, nil},
+		{"in+hup drains first", unix.POLLIN | unix.POLLHUP, false, true, nil},
+		{"err", unix.POLLERR, false, false, errDevice},
+		{"hup", unix.POLLHUP, false, false, errDevice},
+		{"nval", unix.POLLNVAL, false, false, os.ErrClosed},
+		{"nval wins", unix.POLLNVAL | unix.POLLIN, false, false, os.ErrClosed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			event, msg, err := classifyRevents(tt.revents)
+			if event != tt.event || msg != tt.msg {
+				t.Errorf("got event=%v msg=%v, want event=%v msg=%v", event, msg, tt.event, tt.msg)
+			}
+			if !errors.Is(err, tt.err) || (err == nil) != (tt.err == nil) {
+				t.Errorf("got err %v, want %v", err, tt.err)
+			}
+		})
+	}
+}
