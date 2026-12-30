@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"unicode/utf8"
 )
 
 // Transport is a configured CEC adapter.
@@ -48,7 +49,8 @@ type Event struct {
 // Options configure a Device.
 type Options struct {
 	// OSDName is the name the TV shows for this device (at most 14
-	// characters; longer names are cut). Default "Linux".
+	// bytes; longer names are cut on a UTF-8 character boundary). CEC
+	// expects ASCII, so other characters may not display. Default "Linux".
 	OSDName string
 	// WakeTV powers the TV on and switches it to our input when a sink is
 	// connected (One Touch Play).
@@ -76,9 +78,7 @@ func NewDevice(t Transport, opts Options, events chan<- Event, log *slog.Logger)
 	if opts.OSDName == "" {
 		opts.OSDName = "Linux"
 	}
-	if len(opts.OSDName) > 14 {
-		opts.OSDName = opts.OSDName[:14]
-	}
+	opts.OSDName = truncateOSDName(opts.OSDName)
 	if log == nil {
 		log = slog.Default()
 	}
@@ -273,4 +273,20 @@ func (d *Device) Active() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.active
+}
+
+// maxOSDName is the longest OSD name CEC carries, in bytes.
+const maxOSDName = 14
+
+// truncateOSDName cuts s to at most maxOSDName bytes without splitting a
+// UTF-8 character.
+func truncateOSDName(s string) string {
+	if len(s) <= maxOSDName {
+		return s
+	}
+	n := maxOSDName
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
