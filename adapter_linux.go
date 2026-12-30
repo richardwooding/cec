@@ -201,7 +201,11 @@ func (a *Adapter) Receive(ctx context.Context) (*Msg, *State, error) {
 		}
 		if event {
 			var ev cecEvent
-			if err := ioctl(a.fd, cecDQEvent, unsafe.Pointer(&ev)); err == nil && ev.Event == cecEventStateChange {
+			err = ioctl(a.fd, cecDQEvent, unsafe.Pointer(&ev))
+			if err != nil && !errors.Is(err, unix.EAGAIN) {
+				return nil, nil, fmt.Errorf("cec: dqevent: %w", err)
+			}
+			if err == nil && ev.Event == cecEventStateChange {
 				// state_change: phys_addr (u16) then log_addr_mask (u16).
 				raw := make([]byte, 4)
 				binary.LittleEndian.PutUint32(raw, ev.Raw[0])
