@@ -78,6 +78,50 @@ scp remote pi.local: && ssh pi.local ./remote -wake
 On other platforms `Open` returns `ErrUnsupported`. The message types and
 `Device` still build, so you can test your code with your own `Transport`.
 
+## Testing against vivid
+
+The unit tests run anywhere. Integration tests drive real kernel CEC
+adapters provided by `vivid`, the kernel's virtual video test driver: it
+emulates an HDMI input (playing the TV) wired to an HDMI output (playing
+your device), each with a CEC adapter on a shared virtual bus. A test-only
+TV emulator claims logical address 0 on the input's adapter and exchanges
+real CEC frames with a `Device` on the output's adapter: OSD name, power
+and menu status queries, remote keys, active source and routing, standby,
+One Touch Play, feature aborts, unplugging and replugging the cable, and
+closing the adapter while it is receiving.
+
+They run only when the device nodes are given, and skip otherwise:
+
+| Variable | Meaning |
+| --- | --- |
+| `CEC_TEST_TV` | CEC node of the vivid HDMI input, e.g. `/dev/cec0` |
+| `CEC_TEST_PLAYBACK` | CEC node of the vivid HDMI output, e.g. `/dev/cec1` |
+| `CEC_TEST_VIDEO` | vivid capture node, for the hotplug test, e.g. `/dev/video0` (optional) |
+| `CEC_TEST_CONNECT` | value of its `hdmi_000_0_is_connected_to` control that plugs the input into the output, e.g. `2` (optional) |
+
+On a Linux machine (vivid ships in Debian/Ubuntu's
+`linux-modules-extra-$(uname -r)`; you also need `v4l-utils`):
+
+```sh
+eval "$(scripts/vivid-setup.sh)"   # modprobe vivid, connect, print the variables
+go test -count=1 -v -run Vivid .
+```
+
+The script makes the vivid device nodes world-writable, so use a test
+machine or VM. To run the tests in a container instead, for example from
+macOS against a `podman machine` VM with vivid loaded, pass the same
+variables to `scripts/test-vivid.sh`, which runs `go test` in a `golang`
+container with the device nodes passed through:
+
+```sh
+CEC_TEST_TV=/dev/cec0 CEC_TEST_PLAYBACK=/dev/cec1 \
+CEC_TEST_VIDEO=/dev/video0 CEC_TEST_CONNECT=2 scripts/test-vivid.sh
+```
+
+The adapters keep their addresses between runs and the kernel answers some
+messages itself, so the tests reclaim their addresses each time and filter
+the bus for the frames they expect. CI runs them on `ubuntu-latest`.
+
 ## Status
 
 v0.x: the API may still change. Tested on a Raspberry Pi 4 (64-bit

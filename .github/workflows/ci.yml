@@ -18,3 +18,24 @@ jobs:
           GOOS=linux GOARCH=arm go build ./...
           GOOS=darwin GOARCH=arm64 go build ./...
       - uses: golangci/golangci-lint-action@v8
+  vivid:
+    # Integration tests against the kernel's virtual HDMI/CEC devices; see
+    # "Testing against vivid" in README.md.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Install vivid and v4l-utils
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y "linux-modules-extra-$(uname -r)" v4l-utils
+      - name: Load vivid and connect the HDMI input to the output
+        run: scripts/vivid-setup.sh | sed 's/^export //' >> "$GITHUB_ENV"
+      - name: Integration tests
+        run: |
+          # Fail rather than skip if the setup did not export the devices.
+          test -n "$CEC_TEST_TV" && test -n "$CEC_TEST_PLAYBACK"
+          go test -race -count=1 -v -run Vivid .
