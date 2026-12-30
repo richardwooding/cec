@@ -99,8 +99,9 @@ They run only when the device nodes are given, and skip otherwise:
 | `CEC_TEST_VIDEO` | vivid capture node, for the hotplug test, e.g. `/dev/video0` (optional) |
 | `CEC_TEST_CONNECT` | value of its `hdmi_000_0_is_connected_to` control that plugs the input into the output, e.g. `2` (optional) |
 
-On a Linux machine (vivid ships in Debian/Ubuntu's
-`linux-modules-extra-$(uname -r)`; you also need `v4l-utils`):
+On a Linux machine (vivid ships with most distribution kernels; on Ubuntu up
+to 24.04 install `linux-modules-extra-$(uname -r)`, and you also need
+`v4l-utils`):
 
 ```sh
 eval "$(scripts/vivid-setup.sh)"   # modprobe vivid, connect, print the variables

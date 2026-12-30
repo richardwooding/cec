@@ -8,7 +8,7 @@
 #   go test -count=1 -v -run Vivid .
 #
 # Needs root (it uses sudo when not run as root), the vivid module
-# (Debian/Ubuntu: linux-modules-extra-$(uname -r)) and v4l-utils (cec-ctl,
+# (Ubuntu up to 24.04: linux-modules-extra-$(uname -r)) and v4l-utils (cec-ctl,
 # v4l2-ctl). If vivid is already loaded it is used as it is; unload it with
 # "sudo modprobe -r vivid" to start over. VIVID_INSTANCE picks the vivid
 # instance to use (default 000). The device nodes are made world-readable
