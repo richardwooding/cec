@@ -1,5 +1,9 @@
 # cec
 
+[![CI](https://github.com/richardwooding/cec/actions/workflows/ci.yml/badge.svg)](https://github.com/richardwooding/cec/actions/workflows/ci.yml)
+[![vivid](https://github.com/richardwooding/cec/actions/workflows/vivid.yml/badge.svg)](https://github.com/richardwooding/cec/actions/workflows/vivid.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/richardwooding/cec.svg)](https://pkg.go.dev/github.com/richardwooding/cec)
+
 A small HDMI-CEC playback device for Linux, in pure Go: no cgo and no
 libcec. It drives the kernel's CEC framework (`/dev/cecN`) with ioctls, so
 it cross-compiles like any Go program and works with any adapter that has
