@@ -21,7 +21,7 @@
 //	if err != nil { ... }
 //	defer ad.Close()
 //	events := make(chan cec.Event, 32)
-//	dev := cec.NewDevice(ad, cec.Options{OSDName: "Living room", WakeTV: true}, events, nil)
+//	dev := cec.NewDevice(ad, cec.Options{WakeTV: true}, events, nil)
 //	go dev.Run(ctx)
 //	for ev := range events {
 //		if ev.Kind == cec.EventKey && ev.Pressed {

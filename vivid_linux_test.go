@@ -17,11 +17,15 @@ package cec
 // addresses afresh and filters the bus for the frames it expects.
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -57,6 +61,24 @@ func testLogger(t *testing.T) *slog.Logger {
 	return slog.New(slog.NewTextHandler(testLogWriter{t}, &slog.HandlerOptions{Level: slog.LevelDebug}))
 }
 
+// logBuffer is a concurrency-safe copy of a test's log output.
+type logBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 type player struct {
 	t      *testing.T
 	ad     *Adapter
@@ -64,20 +86,24 @@ type player struct {
 	events chan Event
 }
 
-// startPlayer opens the playback adapter, runs a Device on it and waits
-// until it has claimed its address. Everything is stopped when the test
-// ends.
+// startPlayer opens the playback adapter as vividOSDName, runs a Device on
+// it and waits until it has claimed its address. Everything is stopped
+// when the test ends.
 func startPlayer(t *testing.T, e vividEnv, opts Options) *player {
 	t.Helper()
-	if opts.OSDName == "" {
-		opts.OSDName = vividOSDName
-	}
-	ad, err := Open(e.playback, opts.OSDName)
+	return startPlayerNamed(t, e, vividOSDName, opts, testLogger(t))
+}
+
+// startPlayerNamed is startPlayer with the OSD name given to Open and the
+// Device's logger.
+func startPlayerNamed(t *testing.T, e vividEnv, osdName string, opts Options, log *slog.Logger) *player {
+	t.Helper()
+	ad, err := Open(e.playback, osdName)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 	p := &player{t: t, ad: ad, events: make(chan Event, 64)}
-	p.dev = NewDevice(ad, opts, p.events, testLogger(t))
+	p.dev = NewDevice(ad, opts, p.events, log)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- p.dev.Run(ctx) }()
@@ -150,6 +176,67 @@ func TestVividQueries(t *testing.T) {
 
 	tv.transmit(New(AddrTV, AddrPlayback1, OpMenuRequest, 0x02)) // query
 	tv.expect(vividTimeout, "Menu Status", isMsg(AddrPlayback1, AddrTV, OpMenuStatus, []byte{0x00}))
+}
+
+// expectOSDName asks for the playback device's OSD name from the TV and
+// checks the answer, and that no other Set OSD Name follows it.
+func expectOSDName(t *testing.T, tv *tvEmu, want string) {
+	t.Helper()
+	tv.transmit(New(AddrTV, AddrPlayback1, OpGiveOSDName))
+	tv.expect(vividTimeout, "Set OSD Name", isMsg(AddrPlayback1, AddrTV, OpSetOSDName, []byte(want)))
+	// sync is answered after anything else queued for the query.
+	tv.transmit(New(AddrTV, AddrPlayback1, OpGiveDevicePowerStatus))
+	tv.expect(5*time.Second, "Report Power Status (sync)", func(m Msg) bool {
+		if isMsg(AddrPlayback1, AddrTV, OpSetOSDName, nil)(m) {
+			t.Errorf("second Set OSD Name %q", m.Operands)
+		}
+		return isMsg(AddrPlayback1, AddrTV, OpReportPowerStatus, nil)(m)
+	})
+}
+
+// Regression test for issue #8: the name given to Open is the one the TV
+// sees, and the Device takes it from the adapter.
+func TestVividOSDNameFromAdapter(t *testing.T) {
+	e := requireVivid(t)
+	tv := openTV(t, e.tv)
+	const name = "Adapter name"
+	p := startPlayerNamed(t, e, name, Options{}, testLogger(t))
+	if got := p.ad.OSDName(); got != name {
+		t.Errorf("Adapter.OSDName() = %q, want %q", got, name)
+	}
+	if got := p.dev.OSDName(); got != name {
+		t.Errorf("Device.OSDName() = %q, want %q", got, name)
+	}
+	expectOSDName(t, tv, name)
+}
+
+// Mismatched names: NewDevice warns, and the TV and the Device both use
+// the adapter's.
+func TestVividOSDNameMismatch(t *testing.T) {
+	e := requireVivid(t)
+	tv := openTV(t, e.tv)
+	var logs logBuffer
+	log := slog.New(slog.NewTextHandler(io.MultiWriter(&logs, testLogWriter{t}), nil))
+	p := startPlayerNamed(t, e, "Adapter name", Options{OSDName: "Options name"}, log)
+	if out := logs.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "the TV sees the adapter's") {
+		t.Errorf("no mismatch warning logged; log:\n%s", out)
+	}
+	if got := p.dev.OSDName(); got != "Adapter name" {
+		t.Errorf("Device.OSDName() = %q, want the adapter's", got)
+	}
+	expectOSDName(t, tv, "Adapter name")
+}
+
+// Open with no name claims the default, so the TV gets a name rather than
+// a Feature Abort.
+func TestVividOSDNameDefault(t *testing.T) {
+	e := requireVivid(t)
+	tv := openTV(t, e.tv)
+	p := startPlayerNamed(t, e, "", Options{}, testLogger(t))
+	if got := p.dev.OSDName(); got != "Linux" {
+		t.Errorf("Device.OSDName() = %q, want Linux", got)
+	}
+	expectOSDName(t, tv, "Linux")
 }
 
 func TestVividKeys(t *testing.T) {

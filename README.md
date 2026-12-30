@@ -46,7 +46,7 @@ if err != nil {
 defer ad.Close()
 
 events := make(chan cec.Event, 32)
-dev := cec.NewDevice(ad, cec.Options{OSDName: "Living room", WakeTV: true}, events, nil)
+dev := cec.NewDevice(ad, cec.Options{WakeTV: true}, events, nil)
 go dev.Run(ctx)
 
 for ev := range events {
@@ -60,6 +60,12 @@ for ev := range events {
 	}
 }
 ```
+
+The name passed to `Open` (at most 14 bytes, default `Linux`) is the name
+the TV shows: the kernel answers the TV's `<Give OSD Name>` with it, and the
+`Device` takes it from the adapter, so you give it once. `Options.OSDName`
+is for your own `Transport`s; if you set it to something else with an
+`Adapter`, the adapter's name still wins and `NewDevice` logs a warning.
 
 [`examples/remote`](examples/remote) prints the keys you press:
 

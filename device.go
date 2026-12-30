@@ -8,6 +8,11 @@ import (
 )
 
 // Transport is a configured CEC adapter.
+//
+// A transport whose adapter answers <Give OSD Name> itself, as the kernel
+// does for an Adapter, should also have an OSDName() string method that
+// returns the name it answers with. NewDevice then uses that name, so it
+// is given in one place (see Options.OSDName).
 type Transport interface {
 	// Receive blocks until a message arrives, the adapter state changes, or
 	// ctx ends. Exactly one of msg or state is non-nil on success.
@@ -50,7 +55,15 @@ type Event struct {
 type Options struct {
 	// OSDName is the name the TV shows for this device (at most 14
 	// bytes; longer names are cut on a UTF-8 character boundary). CEC
-	// expects ASCII, so other characters may not display. Default "Linux".
+	// expects ASCII, so other characters may not display.
+	//
+	// Leave it empty with an Adapter: the kernel answers the TV with the
+	// name given to Open, and the Device takes that name from the
+	// transport (any transport with an OSDName() string method). If both
+	// are set and differ, the transport's name wins, since it is the one
+	// the TV sees, and NewDevice logs a warning. With a transport that
+	// has no name of its own, the Device answers <Give OSD Name> with
+	// this name. Default "Linux".
 	OSDName string
 	// WakeTV powers the TV on and switches it to our input when a sink is
 	// connected (One Touch Play).
@@ -72,18 +85,43 @@ type Device struct {
 	connected bool
 }
 
+// defaultOSDName is the OSD name used when none is given.
+const defaultOSDName = "Linux"
+
 // NewDevice wraps a transport. Events are delivered on events; the channel
 // should be buffered and drained promptly.
 func NewDevice(t Transport, opts Options, events chan<- Event, log *slog.Logger) *Device {
-	if opts.OSDName == "" {
-		opts.OSDName = "Linux"
-	}
-	opts.OSDName = truncateOSDName(opts.OSDName)
 	if log == nil {
 		log = slog.Default()
 	}
+	opts.OSDName = resolveOSDName(t, opts.OSDName, log)
 	return &Device{t: t, opts: opts, events: events, log: log}
 }
+
+// resolveOSDName picks the Device's OSD name: the transport's if it has
+// one (that is what the TV sees), else the option, else defaultOSDName.
+func resolveOSDName(t Transport, opt string, log *slog.Logger) string {
+	opt = truncateOSDName(opt)
+	var own string
+	if n, ok := t.(interface{ OSDName() string }); ok {
+		own = truncateOSDName(n.OSDName())
+	}
+	switch {
+	case own != "" && opt != "" && own != opt:
+		log.Warn("cec: Options.OSDName differs from the adapter's OSD name; the TV sees the adapter's",
+			"adapter", own, "options", opt)
+		return own
+	case own != "":
+		return own
+	case opt != "":
+		return opt
+	default:
+		return defaultOSDName
+	}
+}
+
+// OSDName returns the name the TV shows for this device.
+func (d *Device) OSDName() string { return d.opts.OSDName }
 
 // Run processes messages until ctx ends.
 func (d *Device) Run(ctx context.Context) error {
