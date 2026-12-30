@@ -14,3 +14,4 @@ func (*Adapter) Receive(context.Context) (*Msg, *State, error) { return nil, nil
 func (*Adapter) Transmit(Msg) error                            { return ErrUnsupported }
 func (*Adapter) State() State                                  { return State{Phys: InvalidPhysAddr, Logical: AddrUnregistered} }
 func (*Adapter) Close() error                                  { return nil }
+func (*Adapter) OSDName() string                               { return "" }

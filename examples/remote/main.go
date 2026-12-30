@@ -35,7 +35,7 @@ func main() {
 
 	events := make(chan cec.Event, 32)
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	d := cec.NewDevice(ad, cec.Options{OSDName: *name, WakeTV: *wake}, events, log)
+	d := cec.NewDevice(ad, cec.Options{WakeTV: *wake}, events, log)
 	go func() {
 		if err := d.Run(ctx); err != nil {
 			fmt.Fprintln(os.Stderr, err)

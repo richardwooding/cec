@@ -107,13 +107,18 @@ func ioctl(fd uintptr, req uintptr, arg unsafe.Pointer) error {
 
 // Adapter is a Linux CEC adapter configured as a playback device.
 type Adapter struct {
-	f  *os.File
-	fd uintptr
-	mu sync.Mutex
+	f       *os.File
+	fd      uintptr
+	osdName string
+	mu      sync.Mutex
 }
 
 // Open opens a CEC device node (e.g. /dev/cec0) and claims a playback
-// logical address with the given OSD name.
+// logical address with the given OSD name, the name the TV shows for this
+// device: at most 14 bytes (longer names are cut on a UTF-8 character
+// boundary), default "Linux". The kernel answers the TV's <Give OSD Name>
+// with it, so a Device on this adapter uses it too; there is no need to
+// set Options.OSDName.
 func Open(path, osdName string) (*Adapter, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|unix.O_NONBLOCK, 0)
 	if err != nil {
@@ -152,7 +157,11 @@ func (a *Adapter) claim(osdName string) error {
 	for i := range la.LogAddr {
 		la.LogAddr[i] = cecLogAddrInvalid
 	}
-	copy(la.OSDName[:maxOSDName], truncateOSDName(osdName))
+	if osdName = truncateOSDName(osdName); osdName == "" {
+		// With no name the kernel feature-aborts <Give OSD Name>.
+		osdName = defaultOSDName
+	}
+	copy(la.OSDName[:maxOSDName], osdName)
 	la.PrimaryDeviceType[0] = cecPrimDevtypePlayback
 	la.LogAddrType[0] = cecLogAddrTypePlayback
 	la.AllDeviceTypes[0] = cecAllDevtypePlayback
@@ -161,8 +170,13 @@ func (a *Adapter) claim(osdName string) error {
 	if err := ioctl(a.fd, cecAdapSLogAddrs, unsafe.Pointer(&la)); err != nil {
 		return fmt.Errorf("cec: set log addrs: %w", err)
 	}
+	a.osdName = osdName
 	return nil
 }
+
+// OSDName returns the OSD name the adapter claimed, which the kernel
+// answers the TV's <Give OSD Name> with.
+func (a *Adapter) OSDName() string { return a.osdName }
 
 // State reads the current physical and logical address.
 func (a *Adapter) State() State {
