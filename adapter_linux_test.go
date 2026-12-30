@@ -3,9 +3,11 @@
 package cec
 
 import (
+	"encoding/binary"
 	"errors"
 	"os"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -37,5 +39,16 @@ func TestClassifyRevents(t *testing.T) {
 				t.Errorf("got err %v, want %v", err, tt.err)
 			}
 		})
+	}
+}
+
+func TestStateChangePhysAddr(t *testing.T) {
+	// Lay the payload out the way the kernel does: two native-order u16s.
+	var raw [16]uint32
+	b := unsafe.Slice((*byte)(unsafe.Pointer(&raw)), 4)
+	binary.NativeEndian.PutUint16(b[0:], 0x1200) // phys_addr 1.2.0.0
+	binary.NativeEndian.PutUint16(b[2:], 0x0010) // log_addr_mask
+	if got := stateChangePhysAddr(&raw); got != 0x1200 {
+		t.Fatalf("got %#04x, want 0x1200", uint16(got))
 	}
 }

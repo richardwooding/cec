@@ -206,12 +206,8 @@ func (a *Adapter) Receive(ctx context.Context) (*Msg, *State, error) {
 				return nil, nil, fmt.Errorf("cec: dqevent: %w", err)
 			}
 			if err == nil && ev.Event == cecEventStateChange {
-				// state_change: phys_addr (u16) then log_addr_mask (u16).
-				raw := make([]byte, 4)
-				binary.LittleEndian.PutUint32(raw, ev.Raw[0])
-				phys := PhysAddr(binary.LittleEndian.Uint16(raw[0:2]))
 				st := a.State()
-				st.Phys = phys
+				st.Phys = stateChangePhysAddr(&ev.Raw)
 				return nil, &st, nil
 			}
 		}
@@ -233,6 +229,14 @@ func (a *Adapter) Receive(ctx context.Context) (*Msg, *State, error) {
 			return &m, nil, nil
 		}
 	}
+}
+
+// stateChangePhysAddr decodes phys_addr from a CEC_EVENT_STATE_CHANGE
+// payload, struct cec_event_state_change { __u16 phys_addr; __u16
+// log_addr_mask; }, which the kernel writes in native byte order.
+func stateChangePhysAddr(raw *[16]uint32) PhysAddr {
+	b := unsafe.Slice((*byte)(unsafe.Pointer(raw)), 2)
+	return PhysAddr(binary.NativeEndian.Uint16(b))
 }
 
 // errDevice reports POLLERR or POLLHUP with nothing left to read.
