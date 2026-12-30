@@ -219,7 +219,7 @@ func (a *Adapter) Receive(ctx context.Context) (*Msg, *State, error) {
 				}
 				return nil, nil, fmt.Errorf("cec: receive: %w", err)
 			}
-			if cm.Len == 0 || cm.Len > 16 {
+			if isTransmitResult(&cm) || cm.Len == 0 || cm.Len > 16 {
 				continue
 			}
 			m, err := Decode(cm.Msg[:cm.Len])
@@ -229,6 +229,15 @@ func (a *Adapter) Receive(ctx context.Context) (*Msg, *State, error) {
 			return &m, nil, nil
 		}
 	}
+}
+
+// isTransmitResult reports whether a message read with CEC_RECEIVE is the
+// outcome of one of our own non-blocking CEC_TRANSMITs rather than a frame
+// from the bus. The kernel queues those results on the same file handle,
+// with the transmitted bytes, tx_status set and rx_status zero; a received
+// frame (including a reply to a transmit) always has rx_status set.
+func isTransmitResult(cm *cecMsg) bool {
+	return cm.TxStatus != 0 && cm.RxStatus == 0
 }
 
 // stateChangePhysAddr decodes phys_addr from a CEC_EVENT_STATE_CHANGE

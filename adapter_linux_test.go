@@ -52,3 +52,22 @@ func TestStateChangePhysAddr(t *testing.T) {
 		t.Fatalf("got %#04x, want 0x1200", uint16(got))
 	}
 }
+
+func TestIsTransmitResult(t *testing.T) {
+	tests := []struct {
+		name   string
+		tx, rx uint8
+		want   bool
+	}{
+		{"received frame", 0, 0x01, false},
+		{"our transmit, acked", 0x01, 0, true},
+		{"our transmit, nacked", 0x08 | 0x20, 0, true},
+		{"reply to a transmit", 0x01, 0x01, false},
+	}
+	for _, tt := range tests {
+		cm := cecMsg{TxStatus: tt.tx, RxStatus: tt.rx}
+		if got := isTransmitResult(&cm); got != tt.want {
+			t.Errorf("%s: got %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
