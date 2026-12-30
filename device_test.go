@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"unicode/utf8"
 )
 
 type fakeTransport struct {
@@ -201,5 +202,41 @@ func TestWakeTVOnConnect(t *testing.T) {
 	sent := ft.take()
 	if len(sent) != 2 || sent[0].Opcode != OpImageViewOn || sent[1].Opcode != OpActiveSource {
 		t.Fatalf("sent %v", sent)
+	}
+}
+
+func TestTruncateOSDName(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"", ""},
+		{"Living room", "Living room"},
+		{"exactly14bytes", "exactly14bytes"},
+		{"fifteen bytes!!", "fifteen bytes!"},
+		// ü (2 bytes) at offsets 13-14 would be split: drop it.
+		{"Wohnzimmer Feü", "Wohnzimmer Fe"},
+		{"aääääääää", "aääääää"},
+		// Cut falls exactly after a whole multi-byte character: keep it.
+		{"Wohnzimmer Fü!", "Wohnzimmer Fü"},
+		{"ääääääää", "äääääää"},
+		// 4-byte emoji at offsets 12-15.
+		{"Living room 🎬", "Living room "},
+	}
+	for _, tt := range tests {
+		got := truncateOSDName(tt.in)
+		if got != tt.want {
+			t.Errorf("truncateOSDName(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+		if len(got) > maxOSDName || !utf8.ValidString(got) {
+			t.Errorf("truncateOSDName(%q) = %q: too long or invalid UTF-8", tt.in, got)
+		}
+	}
+}
+
+func TestOSDNameTruncatedOnRuneBoundary(t *testing.T) {
+	d, ft, _ := newTestDevice(t, Options{OSDName: "Wohnzimmer Feü"})
+	ft.take()
+	d.Handle(frame(t, 0x04, OpGiveOSDName))
+	sent := ft.take()
+	if len(sent) != 1 || string(sent[0].Operands) != "Wohnzimmer Fe" {
+		t.Fatalf("sent %+v", sent)
 	}
 }

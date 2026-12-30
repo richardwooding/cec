@@ -152,7 +152,7 @@ func (a *Adapter) claim(osdName string) error {
 	for i := range la.LogAddr {
 		la.LogAddr[i] = cecLogAddrInvalid
 	}
-	copy(la.OSDName[:14], osdName)
+	copy(la.OSDName[:maxOSDName], truncateOSDName(osdName))
 	la.PrimaryDeviceType[0] = cecPrimDevtypePlayback
 	la.LogAddrType[0] = cecLogAddrTypePlayback
 	la.AllDeviceTypes[0] = cecAllDevtypePlayback
