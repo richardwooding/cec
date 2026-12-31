@@ -30,11 +30,14 @@ player needs:
   switches to or away from your input; `Active()` reports the current state.
 - **Connection:** `EventConnected` / `EventDisconnected` as the HDMI link
   comes and goes (the TV is turned off and on, the cable is replugged).
+- **Volume:** `VolumeUp`, `VolumeDown` and `Mute` send the volume keys to
+  the soundbar or TV (see [Volume](#volume)).
 - Answers the TV's queries: OSD name (the name the TV shows for your
   device), power status and menu status, and feature-aborts the rest.
 
-It isn't a full libcec replacement: no recording devices, tuners, audio
-systems or bus scanning.
+It isn't a full libcec replacement: no recording devices, tuners or bus
+scanning. Audio-system support is limited to sending volume keys: no
+System Audio Mode, volume levels or ARC control.
 
 ## Example
 
@@ -74,6 +77,32 @@ GOOS=linux GOARCH=arm64 go build -o remote ./examples/remote
 scp remote pi.local: && ssh pi.local ./remote -wake
 ```
 
+## Volume
+
+`dev.VolumeUp()`, `dev.VolumeDown()` and `dev.Mute()` each send a
+`<User Control Pressed>` with the key (Volume Up, Volume Down or Mute,
+which toggles mute as a remote's button does), then
+`<User Control Released>`. Where they go:
+
+- To the audio system (logical address 5) if the `Device` knows there is
+  one: it has received any message from address 5. Each time the device
+  connects it asks address 5 for its `<System Audio Mode Status>`, so a
+  soundbar that answers is found; a soundbar that broadcasts (for
+  example when the TV turns on system audio) is noticed too. Unplugging
+  forgets it. `AudioSystemPresent()` reports what the device knows.
+- Otherwise to the TV (logical address 0). A TV with an ARC soundbar
+  usually passes the keys on to it.
+
+`Options.VolumeTarget` overrides this: `VolumeTargetTV` always sends to
+the TV, `VolumeTargetAudioSystem` always to address 5, and
+`VolumeTargetAuto` (the default) behaves as above.
+
+This follows the CEC spec but hasn't been tried with a real TV or
+soundbar yet, and they differ in what they accept: some TVs ignore volume
+keys from a playback device, and some soundbars only take them from the
+TV. Like the other send methods these don't wait for an acknowledgment,
+so a key nobody acts on fails silently. Reports are welcome.
+
 ## Requirements
 
 - Linux with the CEC framework (`CONFIG_CEC_CORE`, present in Raspberry Pi
@@ -97,8 +126,9 @@ your device), each with a CEC adapter on a shared virtual bus. A test-only
 TV emulator claims logical address 0 on the input's adapter and exchanges
 real CEC frames with a `Device` on the output's adapter: OSD name, power
 and menu status queries, remote keys, active source and routing, standby,
-One Touch Play, feature aborts, unplugging and replugging the cable, and
-closing the adapter while it is receiving.
+One Touch Play, volume keys (to the TV, and to an audio system the TV's
+adapter also claims), feature aborts, unplugging and replugging the
+cable, and closing the adapter while it is receiving.
 
 They run only when the device nodes are given, and skip otherwise:
 

@@ -19,6 +19,7 @@ type LogicalAddr uint8
 const (
 	AddrTV           LogicalAddr = 0
 	AddrPlayback1    LogicalAddr = 4
+	AddrAudioSystem  LogicalAddr = 5
 	AddrUnregistered LogicalAddr = 15
 	AddrBroadcast    LogicalAddr = 15
 )
@@ -66,6 +67,13 @@ const (
 	OpVendorCommand          byte = 0x89
 	OpVendorRemoteButtonDown byte = 0x8a
 	OpVendorRemoteButtonUp   byte = 0x8b
+)
+
+// System audio control opcodes.
+const (
+	OpSetSystemAudioMode        byte = 0x72
+	OpGiveSystemAudioModeStatus byte = 0x7d
+	OpSystemAudioModeStatus     byte = 0x7e
 )
 
 // Feature abort reasons.

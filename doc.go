@@ -12,10 +12,16 @@
 //   - standby: put the TV to sleep, and learn when the TV goes to standby;
 //   - active source: learn when the TV switches to or away from this input;
 //   - the OSD name the TV shows for the device, power status and menu
-//     status queries.
+//     status queries;
+//   - volume: VolumeUp, VolumeDown and Mute send the volume keys to the
+//     audio system if one has been seen on the bus, else to the TV (see
+//     Options.VolumeTarget). This follows the CEC spec but has not been
+//     tried with a real TV or soundbar.
 //
-// It is not a full libcec replacement: there is no recording, tuner or
-// audio-system support, and no device discovery.
+// It is not a full libcec replacement: there is no recording or tuner
+// support, audio-system support is limited to sending volume keys (no
+// System Audio Mode, volume level or ARC control), and there is no device
+// discovery.
 //
 //	ad, err := cec.Open("/dev/cec0", "Living room")
 //	if err != nil { ... }

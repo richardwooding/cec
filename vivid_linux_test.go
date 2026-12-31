@@ -346,6 +346,70 @@ func TestVividStandbyTV(t *testing.T) {
 	}
 }
 
+// vividVolumeMethods are the Device's volume methods and the keys they send.
+var vividVolumeMethods = []struct {
+	name string
+	call func(*Device)
+	key  Key
+}{
+	{"VolumeUp", (*Device).VolumeUp, KeyVolumeUp},
+	{"VolumeDown", (*Device).VolumeDown, KeyVolumeDown},
+	{"Mute", (*Device).Mute, KeyMute},
+}
+
+// expectVolumeKeys calls each volume method and checks that its pressed
+// and released frames arrive at to.
+func expectVolumeKeys(t *testing.T, tv *tvEmu, p *player, to LogicalAddr) {
+	t.Helper()
+	for _, m := range vividVolumeMethods {
+		m.call(p.dev)
+		tv.expect(vividTimeout, m.name+" pressed", isMsg(AddrPlayback1, to, OpUserControlPressed, []byte{byte(m.key)}))
+		tv.expect(vividTimeout, m.name+" released", isMsg(AddrPlayback1, to, OpUserControlReleased, []byte{}))
+	}
+}
+
+// With no audio system on the bus, volume keys go to the TV.
+func TestVividVolumeToTV(t *testing.T) {
+	e := requireVivid(t)
+	tv := openTV(t, e.tv)
+	p := startPlayer(t, e, Options{})
+	tv.sync(AddrPlayback1)
+	if p.dev.AudioSystemPresent() {
+		t.Fatal("audio system present with none on the bus")
+	}
+	expectVolumeKeys(t, tv, p, AddrTV)
+}
+
+// The TV's adapter also claims logical address 5 as an audio system and
+// answers <Give System Audio Mode Status>: volume keys then go to 5.
+func TestVividVolumeToAudioSystem(t *testing.T) {
+	e := requireVivid(t)
+	tv := openTVWithAudioSystem(t, e.tv)
+	p := startPlayer(t, e, Options{})
+
+	tv.expect(vividTimeout, "Give System Audio Mode Status",
+		isMsg(AddrPlayback1, AddrAudioSystem, OpGiveSystemAudioModeStatus, []byte{}))
+	tv.transmit(New(AddrAudioSystem, AddrPlayback1, OpSystemAudioModeStatus, 0x01))
+	tv.sync(AddrPlayback1)
+	if !p.dev.AudioSystemPresent() {
+		t.Fatal("audio system not present after its System Audio Mode Status")
+	}
+	expectVolumeKeys(t, tv, p, AddrAudioSystem)
+}
+
+// The override sends to the TV even with an audio system present.
+func TestVividVolumeTargetTV(t *testing.T) {
+	e := requireVivid(t)
+	tv := openTVWithAudioSystem(t, e.tv)
+	p := startPlayer(t, e, Options{VolumeTarget: VolumeTargetTV})
+	tv.transmit(New(AddrAudioSystem, AddrBroadcast, OpSetSystemAudioMode, 0x01))
+	tv.sync(AddrPlayback1)
+	if !p.dev.AudioSystemPresent() {
+		t.Fatal("audio system not present after its Set System Audio Mode")
+	}
+	expectVolumeKeys(t, tv, p, AddrTV)
+}
+
 func TestVividFeatureAbort(t *testing.T) {
 	e := requireVivid(t)
 	tv := openTV(t, e.tv)
