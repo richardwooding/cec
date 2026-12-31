@@ -25,6 +25,10 @@ const (
 	cecPrimDevtypeTV = 0
 	cecAllDevtypeTV  = 0x80
 	cecTxStatusOK    = 1 << 0
+
+	cecLogAddrTypeAudioSystem = 4
+	cecPrimDevtypeAudioSystem = 5
+	cecAllDevtypeAudioSystem  = 0x08
 )
 
 // tvEmu is a CEC TV on the other end of the bus. Its file descriptor is
@@ -39,6 +43,18 @@ type tvEmu struct {
 // openTV opens path, becomes initiator and follower, and claims logical
 // address 0 as a TV. It is closed when the test ends.
 func openTV(t *testing.T, path string) *tvEmu {
+	t.Helper()
+	return openTVWith(t, path, false)
+}
+
+// openTVWithAudioSystem is openTV, but the adapter also claims logical
+// address 5 as an audio system (a TV with a soundbar, on one adapter).
+func openTVWithAudioSystem(t *testing.T, path string) *tvEmu {
+	t.Helper()
+	return openTVWith(t, path, true)
+}
+
+func openTVWith(t *testing.T, path string, audioSystem bool) *tvEmu {
 	t.Helper()
 	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CLOEXEC, 0)
 	if err != nil {
@@ -77,11 +93,20 @@ func openTV(t *testing.T, path string) *tvEmu {
 	la.PrimaryDeviceType[0] = cecPrimDevtypeTV
 	la.LogAddrType[0] = cecLogAddrTypeTV
 	la.AllDeviceTypes[0] = cecAllDevtypeTV
+	if audioSystem {
+		la.NumLogAddrs = 2
+		la.PrimaryDeviceType[1] = cecPrimDevtypeAudioSystem
+		la.LogAddrType[1] = cecLogAddrTypeAudioSystem
+		la.AllDeviceTypes[1] = cecAllDevtypeAudioSystem
+	}
 	if err := ioctl(uintptr(fd), cecAdapSLogAddrs, unsafe.Pointer(&la)); err != nil {
 		t.Fatalf("TV: set log addrs: %v", err)
 	}
 	if la.LogAddr[0] != byte(AddrTV) {
 		t.Fatalf("TV: claimed logical address %d, want 0", la.LogAddr[0])
+	}
+	if audioSystem && la.LogAddr[1] != byte(AddrAudioSystem) {
+		t.Fatalf("TV: claimed audio system logical address %d, want 5", la.LogAddr[1])
 	}
 	return tv
 }

@@ -2,6 +2,7 @@ package cec
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
 	"unicode/utf8"
@@ -68,6 +69,38 @@ type Options struct {
 	// WakeTV powers the TV on and switches it to our input when a sink is
 	// connected (One Touch Play).
 	WakeTV bool
+	// VolumeTarget picks where VolumeUp, VolumeDown and Mute send their
+	// keys. The default, VolumeTargetAuto, sends them to the audio
+	// system if one has been seen on the bus, else to the TV.
+	VolumeTarget VolumeTarget
+}
+
+// VolumeTarget says which device receives the volume keys.
+type VolumeTarget int
+
+const (
+	// VolumeTargetAuto sends volume keys to the audio system (logical
+	// address 5) once a message from it has been received, and to the
+	// TV otherwise.
+	VolumeTargetAuto VolumeTarget = iota
+	// VolumeTargetTV always sends volume keys to the TV (logical address 0).
+	VolumeTargetTV
+	// VolumeTargetAudioSystem always sends volume keys to the audio system
+	// (logical address 5).
+	VolumeTargetAudioSystem
+)
+
+func (v VolumeTarget) String() string {
+	switch v {
+	case VolumeTargetAuto:
+		return "auto"
+	case VolumeTargetTV:
+		return "tv"
+	case VolumeTargetAudioSystem:
+		return "audio_system"
+	default:
+		return fmt.Sprintf("VolumeTarget(%d)", int(v))
+	}
 }
 
 // Device runs the playback-device side of the CEC protocol.
@@ -83,6 +116,9 @@ type Device struct {
 	lastKey   Key
 	keyHeld   bool
 	connected bool
+	// audioSystem is set once a message from logical address 5 arrives,
+	// and cleared on disconnect.
+	audioSystem bool
 }
 
 // defaultOSDName is the OSD name used when none is given.
@@ -157,6 +193,9 @@ func (d *Device) onState(s State) {
 	wasConnected := d.connected
 	d.connected = s.Phys != InvalidPhysAddr && s.Logical != AddrUnregistered
 	nowConnected := d.connected
+	if !nowConnected {
+		d.audioSystem = false
+	}
 	d.mu.Unlock()
 	d.log.Info("cec: adapter state", "phys", s.Phys, "logical", s.Logical)
 	switch {
@@ -165,6 +204,11 @@ func (d *Device) onState(s State) {
 		if d.opts.WakeTV {
 			d.OneTouchPlay()
 		}
+		// Ask whether there is an audio system. Any message from it,
+		// such as the <System Audio Mode Status> reply, marks it present
+		// (see Handle). The transmit is not acknowledged synchronously,
+		// so the reply, not the ack, is what counts.
+		d.send(New(s.Logical, AddrAudioSystem, OpGiveSystemAudioModeStatus))
 	case !nowConnected && wasConnected:
 		d.emit(Event{Kind: EventDisconnected})
 	}
@@ -196,14 +240,61 @@ func (d *Device) StandbyTV() {
 	d.send(New(s.Logical, AddrTV, OpStandby))
 }
 
+// VolumeUp sends the Volume Up key (a <User Control Pressed> and
+// <User Control Released> pair) to the volume target: see
+// Options.VolumeTarget.
+func (d *Device) VolumeUp() { d.volumeKey(KeyVolumeUp) }
+
+// VolumeDown sends the Volume Down key to the volume target.
+func (d *Device) VolumeDown() { d.volumeKey(KeyVolumeDown) }
+
+// Mute sends the Mute key, which toggles mute, to the volume target.
+func (d *Device) Mute() { d.volumeKey(KeyMute) }
+
+func (d *Device) volumeKey(k Key) {
+	d.mu.Lock()
+	s := d.state
+	to := d.volumeTargetLocked()
+	d.mu.Unlock()
+	d.send(New(s.Logical, to, OpUserControlPressed, byte(k)))
+	d.send(New(s.Logical, to, OpUserControlReleased))
+}
+
+// volumeTargetLocked returns the logical address volume keys go to.
+// d.mu must be held.
+func (d *Device) volumeTargetLocked() LogicalAddr {
+	switch d.opts.VolumeTarget {
+	case VolumeTargetTV:
+		return AddrTV
+	case VolumeTargetAudioSystem:
+		return AddrAudioSystem
+	default:
+		if d.audioSystem {
+			return AddrAudioSystem
+		}
+		return AddrTV
+	}
+}
+
+// AudioSystemPresent reports whether a message from an audio system
+// (logical address 5) has been received since the device last connected.
+func (d *Device) AudioSystemPresent() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.audioSystem
+}
+
 // Handle processes one received message. Exposed for tests.
 func (d *Device) Handle(m Msg) {
+	d.mu.Lock()
+	s := d.state
+	if m.Initiator == AddrAudioSystem && s.Logical != AddrAudioSystem {
+		d.audioSystem = true
+	}
+	d.mu.Unlock()
 	if !m.HasOpcode {
 		return
 	}
-	d.mu.Lock()
-	s := d.state
-	d.mu.Unlock()
 	me := s.Logical
 
 	switch m.Opcode {
@@ -281,7 +372,8 @@ func (d *Device) Handle(m Msg) {
 		OpInactiveSource, OpImageViewOn, OpTextViewOn, OpReportFeatures,
 		OpVendorCommand, OpVendorCommandWithID, OpVendorRemoteButtonDown,
 		OpVendorRemoteButtonUp, OpGivePhysicalAddr, OpGiveDeviceVendorID,
-		OpGetCECVersion, OpGiveFeatures:
+		OpGetCECVersion, OpGiveFeatures, OpSetSystemAudioMode,
+		OpSystemAudioModeStatus:
 		// Informational, or answered by the kernel CEC core.
 
 	default:

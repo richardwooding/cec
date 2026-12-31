@@ -55,6 +55,7 @@ func TestOSDNameFromTransportAnswersQuery(t *testing.T) {
 	nt := &namedTransport{fakeTransport: fakeTransport{state: State{Phys: 0x1000, Logical: AddrPlayback1}}, name: "Kitchen"}
 	d := NewDevice(nt, Options{}, make(chan Event, 32), nil)
 	d.onState(nt.state)
+	nt.take() // the audio system query sent on connect
 	d.Handle(frame(t, 0x04, OpGiveOSDName))
 	sent := nt.take()
 	if len(sent) != 1 || sent[0].Opcode != OpSetOSDName || string(sent[0].Operands) != "Kitchen" {
