@@ -298,7 +298,10 @@ func (d *Device) Handle(m Msg) {
 	me := s.Logical
 
 	switch m.Opcode {
-	case OpUserControlPressed:
+	// Samsung TVs (Anynet+) send some remote buttons, Return among them, as
+	// <Vendor Remote Button Down/Up> with a key code in place of <User
+	// Control Pressed/Released>; libcec reads them the same way.
+	case OpUserControlPressed, OpVendorRemoteButtonDown:
 		if len(m.Operands) < 1 {
 			return
 		}
@@ -313,7 +316,7 @@ func (d *Device) Handle(m Msg) {
 		}
 		d.emit(Event{Kind: EventKey, Key: a, Pressed: true})
 
-	case OpUserControlReleased:
+	case OpUserControlReleased, OpVendorRemoteButtonUp:
 		d.mu.Lock()
 		a, held := d.lastKey, d.keyHeld
 		d.keyHeld = false
@@ -370,8 +373,8 @@ func (d *Device) Handle(m Msg) {
 	case OpFeatureAbort, OpAbort, OpReportPowerStatus, OpReportPhysicalAddr,
 		OpDeviceVendorID, OpCECVersion, OpSetOSDName, OpMenuStatus,
 		OpInactiveSource, OpImageViewOn, OpTextViewOn, OpReportFeatures,
-		OpVendorCommand, OpVendorCommandWithID, OpVendorRemoteButtonDown,
-		OpVendorRemoteButtonUp, OpGivePhysicalAddr, OpGiveDeviceVendorID,
+		OpVendorCommand, OpVendorCommandWithID,
+		OpGivePhysicalAddr, OpGiveDeviceVendorID,
 		OpGetCECVersion, OpGiveFeatures, OpSetSystemAudioMode,
 		OpSystemAudioModeStatus:
 		// Informational, or answered by the kernel CEC core.
