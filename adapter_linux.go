@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -107,10 +108,11 @@ func ioctl(fd uintptr, req uintptr, arg unsafe.Pointer) error {
 
 // Adapter is a Linux CEC adapter configured as a playback device.
 type Adapter struct {
-	f       *os.File
-	fd      uintptr
-	osdName string
-	mu      sync.Mutex
+	f        *os.File
+	fd       uintptr
+	osdName  string
+	vendorID uint32
+	mu       sync.Mutex
 }
 
 // Open opens a CEC device node (e.g. /dev/cec0) and claims a playback
@@ -130,7 +132,7 @@ func Open(path, osdName string) (*Adapter, error) {
 		_ = f.Close()
 		return nil, fmt.Errorf("cec: set mode: %w", err)
 	}
-	if err := a.claim(osdName); err != nil {
+	if err := a.claim(osdName, cecVendorIDNone); err != nil {
 		_ = f.Close()
 		return nil, err
 	}
@@ -155,7 +157,7 @@ func ReadPhysAddr(path string) (PhysAddr, error) {
 	return PhysAddr(phys), nil
 }
 
-func (a *Adapter) claim(osdName string) error {
+func (a *Adapter) claim(osdName string, vendorID uint32) error {
 	var cur cecLogAddrs
 	if err := ioctl(a.fd, cecAdapGLogAddrs, unsafe.Pointer(&cur)); err != nil {
 		return fmt.Errorf("cec: get log addrs: %w", err)
@@ -166,30 +168,62 @@ func (a *Adapter) claim(osdName string) error {
 			return fmt.Errorf("cec: clear log addrs: %w", err)
 		}
 	}
-	la := cecLogAddrs{
-		CECVersion:  cecVersion14,
-		NumLogAddrs: 1,
-		VendorID:    cecVendorIDNone,
-		Flags:       cecLogAddrsFlAllowUnreg,
-	}
-	for i := range la.LogAddr {
-		la.LogAddr[i] = cecLogAddrInvalid
-	}
 	if osdName = truncateOSDName(osdName); osdName == "" {
 		// With no name the kernel feature-aborts <Give OSD Name>.
 		osdName = defaultOSDName
 	}
-	copy(la.OSDName[:maxOSDName], osdName)
-	la.PrimaryDeviceType[0] = cecPrimDevtypePlayback
-	la.LogAddrType[0] = cecLogAddrTypePlayback
-	la.AllDeviceTypes[0] = cecAllDevtypePlayback
+	la := playbackLogAddrs(osdName, vendorID)
 	// Non-blocking fd: the kernel claims the address in the background and
 	// reports it with a state-change event.
 	if err := ioctl(a.fd, cecAdapSLogAddrs, unsafe.Pointer(&la)); err != nil {
 		return fmt.Errorf("cec: set log addrs: %w", err)
 	}
 	a.osdName = osdName
+	a.vendorID = vendorID
 	return nil
+}
+
+// SetVendorID re-claims the adapter's logical address with the given
+// vendor ID, which the kernel then broadcasts with <Device Vendor ID> and
+// answers <Give Device Vendor ID> with. The address is dropped while the
+// kernel claims it again, in the background; a state change reports the
+// result. Setting the vendor ID the adapter already has does nothing. A
+// Device calls this for Options.MatchTVVendor.
+func (a *Adapter) SetVendorID(vendorID uint32) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if vendorID == a.vendorID {
+		return nil
+	}
+	// The kernel refuses a new configuration with EBUSY while it is
+	// still claiming the last one, e.g. just after the cable is plugged in.
+	deadline := time.Now().Add(time.Second)
+	for {
+		err := a.claim(a.osdName, vendorID)
+		if err == nil || !errors.Is(err, unix.EBUSY) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// playbackLogAddrs is the configuration claim asks the kernel for: one
+// playback logical address with the given OSD name and vendor ID.
+func playbackLogAddrs(osdName string, vendorID uint32) cecLogAddrs {
+	la := cecLogAddrs{
+		CECVersion:  cecVersion14,
+		NumLogAddrs: 1,
+		VendorID:    vendorID,
+		Flags:       cecLogAddrsFlAllowUnreg,
+	}
+	for i := range la.LogAddr {
+		la.LogAddr[i] = cecLogAddrInvalid
+	}
+	copy(la.OSDName[:maxOSDName], osdName)
+	la.PrimaryDeviceType[0] = cecPrimDevtypePlayback
+	la.LogAddrType[0] = cecLogAddrTypePlayback
+	la.AllDeviceTypes[0] = cecAllDevtypePlayback
+	return la
 }
 
 // OSDName returns the OSD name the adapter claimed, which the kernel

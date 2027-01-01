@@ -22,7 +22,8 @@ player needs:
 - **Remote keys:** the TV forwards its remote's buttons; you get a press and
   a release event for each, as a `cec.Key` (`KeySelect`, `KeyUp`,
   `KeyRootMenu`, `KeyBack`, `KeyPlay`…). Samsung TVs send some buttons,
-  Return among them, as vendor remote buttons; those arrive as keys too.
+  Return among them, as vendor remote buttons; those arrive as keys too,
+  as do a few other brands' quirks (see [TV brands](#tv-brands)).
 - **One Touch Play:** wake the TV and switch it to your input, on demand or
   automatically when the TV is connected (`Options.WakeTV`).
 - **Standby:** put the TV to sleep (`StandbyTV`), and get `EventStandby`
@@ -120,6 +121,42 @@ keys from a playback device, and some soundbars only take them from the
 TV. Like the other send methods these don't wait for an acknowledgment,
 so a key nobody acts on fails silently. Reports are welcome.
 
+## TV brands
+
+Some TVs send remote keys, or expect a handshake, in their own
+vendor-specific way. The `Device` asks the TV for its vendor ID each time
+it connects (`TVVendorID()` reports it, as `VendorLG`, `VendorSamsung`
+and so on) and handles these, following
+[libcec](https://github.com/Pulse-Eight/libcec)'s vendor handlers:
+
+| TV | What the `Device` does | Automatic? |
+| --- | --- | --- |
+| Samsung (Anynet+) | Reads `<Vendor Remote Button Down/Up>` as key presses and releases: Return arrives as `KeyBack`. | Yes |
+| Toshiba | Reads the Top Menu and DVD Menu buttons, which arrive as vendor commands, as `KeyTopMenu` and `KeyDVDMenu`. | Yes |
+| Philips | The TV repeats a held key's press without a release, and some keys (Info) keep repeating after one press. For navigation, number, colour and Exit keys a repeat becomes a release and a new press; repeats of other keys are dropped. | Yes, when the TV reports Philips |
+| LG (SimpLink) | Answers the SimpLink handshake: init, connect and power-status requests. When the TV asks to power the device on, it becomes the active source. | When the TV reports LG; the TV may only start SimpLink with `MatchTVVendor` |
+| Panasonic | Answers the TV's request, and its power-up broadcast, with the capabilities that enable more buttons on its remote. | When the TV reports Panasonic; may need `MatchTVVendor` |
+
+`Options.MatchTVVendor` (off by default) makes the device claim the TV's
+vendor ID for an LG, Panasonic, Toshiba or Philips TV, as libcec does:
+some of these only start their handshakes with a device of their own
+brand. The adapter drops and re-claims its logical address to do so
+(`Adapter.SetVendorID`), which the `Device` doesn't report as a
+disconnect; vivid can hand out the next playback address (8 instead of
+4) on that claim. A custom `Transport` needs a `SetVendorID(uint32)
+error` method for the option to work.
+
+Other TVs are unaffected: without the TV reporting that vendor, these
+vendor commands are ignored as before.
+
+Only Samsung has been tried with a real TV. The others follow libcec's
+handlers and have been tested only against vivid, so reports are
+welcome. Compared with libcec this is simpler: an LG power-on claims the
+active source at once instead of after 3 s, the device always reports
+its power as on (libcec sometimes says standby or "turning on" to an
+LG), and libcec's timers and power-state tracking for these brands are
+left out.
+
 ## Requirements
 
 - Linux with the CEC framework (`CONFIG_CEC_CORE`, present in Raspberry Pi
@@ -144,7 +181,8 @@ TV emulator claims logical address 0 on the input's adapter and exchanges
 real CEC frames with a `Device` on the output's adapter: OSD name, power
 and menu status queries, remote keys, active source and routing, standby,
 One Touch Play, volume keys (to the TV, and to an audio system the TV's
-adapter also claims), feature aborts, unplugging and replugging the
+adapter also claims), the TV-brand quirks (with the TV claiming a vendor
+ID), feature aborts, unplugging and replugging the
 cable, and closing the adapter while it is receiving.
 
 They run only when the device nodes are given, and skip otherwise:

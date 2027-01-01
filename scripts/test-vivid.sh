@@ -14,12 +14,14 @@
 #   CONTAINER   container tool (default podman)
 #   GO_IMAGE    Go image (default golang:1.26)
 #   PLATFORM    image platform (default linux/<host arch>)
+#   VOLUME_PREFIX  prefix of the Go cache volumes (default cec-vivid)
 set -eu
 
 : "${CEC_TEST_TV:?set CEC_TEST_TV, e.g. /dev/cec0}"
 : "${CEC_TEST_PLAYBACK:?set CEC_TEST_PLAYBACK, e.g. /dev/cec1}"
 CONTAINER=${CONTAINER:-podman}
 GO_IMAGE=${GO_IMAGE:-golang:1.26}
+VOLUME_PREFIX=${VOLUME_PREFIX:-cec-vivid}
 if [ -z "${PLATFORM:-}" ]; then
 	case $(uname -m) in
 	arm64 | aarch64) PLATFORM=linux/arm64 ;;
@@ -46,7 +48,7 @@ fi
 exec "$CONTAINER" run --rm --platform "$PLATFORM" \
 	$devices $envs \
 	--security-opt label=disable \
-	-v cec-vivid-gocache:/root/.cache \
-	-v cec-vivid-gomod:/go/pkg/mod \
+	-v "$VOLUME_PREFIX-gocache:/root/.cache" \
+	-v "$VOLUME_PREFIX-gomod:/go/pkg/mod" \
 	-v "$root:/src" -w /src \
 	"$GO_IMAGE" go test "$@" .

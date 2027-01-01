@@ -17,6 +17,9 @@
 //     audio system if one has been seen on the bus, else to the TV (see
 //     Options.VolumeTarget). This follows the CEC spec but has not been
 //     tried with a real TV or soundbar.
+//   - TV brands: Samsung, Toshiba, Philips, LG and Panasonic remote-key
+//     and handshake quirks, following libcec (see TVVendorID and
+//     Options.MatchTVVendor). Only Samsung has been tried on a real TV.
 //
 // It is not a full libcec replacement: there is no recording or tuner
 // support, audio-system support is limited to sending volume keys (no

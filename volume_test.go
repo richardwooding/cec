@@ -107,7 +107,8 @@ func TestAudioSystemQueryOnConnect(t *testing.T) {
 	d.onState(State{Phys: 0x1000, Logical: AddrPlayback1})
 	want := New(AddrPlayback1, AddrAudioSystem, OpGiveSystemAudioModeStatus)
 	sent := ft.take()
-	if len(sent) != 1 || sent[0].Initiator != want.Initiator || sent[0].Destination != want.Destination ||
+	// The TV vendor query follows (see vendor_test.go).
+	if len(sent) != 2 || sent[0].Initiator != want.Initiator || sent[0].Destination != want.Destination ||
 		sent[0].Opcode != want.Opcode || len(sent[0].Operands) != 0 {
 		t.Fatalf("sent %v, want %v", sent, want)
 	}
@@ -118,7 +119,7 @@ func TestAudioSystemQueryOnConnect(t *testing.T) {
 	}
 	d.onState(State{Phys: InvalidPhysAddr, Logical: AddrPlayback1})
 	d.onState(State{Phys: 0x1000, Logical: AddrPlayback1})
-	if s := ft.take(); len(s) != 1 || s[0].Opcode != OpGiveSystemAudioModeStatus {
+	if s := ft.take(); len(s) != 2 || s[0].Opcode != OpGiveSystemAudioModeStatus {
 		t.Fatalf("on reconnect sent %v", s)
 	}
 }

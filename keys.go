@@ -97,6 +97,13 @@ const (
 	KeyF5               Key = 0x75
 	KeyData             Key = 0x76
 	KeyBack             Key = 0x91 // CEC 2.0 "Return"
+
+	// KeyTopMenu and KeyDVDMenu are libcec's names for 0x10 and 0x11. A
+	// Toshiba TV sends them as vendor commands (see README.md, "TV
+	// brands"); they arrive as these keys, and String names them
+	// MediaTopMenu and MediaContextMenu.
+	KeyTopMenu = KeyMediaTopMenu
+	KeyDVDMenu = KeyMediaContextMenu
 )
 
 var keyNames = map[Key]string{

@@ -222,9 +222,9 @@ func TestWakeTVOnConnect(t *testing.T) {
 	}
 	d.onState(State{Phys: 0x1000, Logical: AddrPlayback1})
 	sent := ft.take()
-	// One Touch Play, then the audio system query.
-	if len(sent) != 3 || sent[0].Opcode != OpImageViewOn || sent[1].Opcode != OpActiveSource ||
-		sent[2].Opcode != OpGiveSystemAudioModeStatus {
+	// One Touch Play, then the audio system and TV vendor queries.
+	if len(sent) != 4 || sent[0].Opcode != OpImageViewOn || sent[1].Opcode != OpActiveSource ||
+		sent[2].Opcode != OpGiveSystemAudioModeStatus || sent[3].Opcode != OpGiveDeviceVendorID {
 		t.Fatalf("sent %v", sent)
 	}
 }

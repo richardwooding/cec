@@ -73,6 +73,15 @@ type Options struct {
 	// keys. The default, VolumeTargetAuto, sends them to the audio
 	// system if one has been seen on the bus, else to the TV.
 	VolumeTarget VolumeTarget
+	// MatchTVVendor makes the device claim the TV's vendor ID once the
+	// TV reports it, for an LG, Panasonic, Toshiba or Philips TV. Some of
+	// these only start their vendor handshakes (LG SimpLink, Panasonic's
+	// extra remote buttons) with a device of their own brand; libcec
+	// imitates them the same way. The transport must have a
+	// SetVendorID(uint32) error method, as Adapter does: it drops and
+	// re-claims the logical address, which the Device does not report as
+	// a disconnect. Off by default. See README.md, "TV brands".
+	MatchTVVendor bool
 }
 
 // VolumeTarget says which device receives the volume keys.
@@ -119,6 +128,16 @@ type Device struct {
 	// audioSystem is set once a message from logical address 5 arrives,
 	// and cleared on disconnect.
 	audioSystem bool
+	// tvVendor is the TV's vendor ID, valid while tvVendorKnown: set from
+	// a <Device Vendor ID> from logical address 0, cleared on disconnect.
+	tvVendor      uint32
+	tvVendorKnown bool
+	// ownVendor is the vendor ID last claimed through SetVendorID (valid
+	// while vendorSet), and reclaiming is set while that claim is under
+	// way (see Options.MatchTVVendor).
+	ownVendor  uint32
+	vendorSet  bool
+	reclaiming bool
 }
 
 // defaultOSDName is the OSD name used when none is given.
@@ -191,10 +210,21 @@ func (d *Device) onState(s State) {
 	d.mu.Lock()
 	d.state = s
 	wasConnected := d.connected
-	d.connected = s.Phys != InvalidPhysAddr && s.Logical != AddrUnregistered
-	nowConnected := d.connected
+	nowConnected := s.Phys != InvalidPhysAddr && s.Logical != AddrUnregistered
+	if d.reclaiming && s.Phys != InvalidPhysAddr {
+		// SetVendorID is re-claiming the logical address: the link is
+		// still up, so report nothing and keep what is known about the
+		// bus. The re-claim is over once an address is claimed again.
+		d.reclaiming = !nowConnected
+		d.mu.Unlock()
+		d.log.Info("cec: adapter state", "phys", s.Phys, "logical", s.Logical, "reclaiming", !nowConnected)
+		return
+	}
+	d.reclaiming = false
+	d.connected = nowConnected
 	if !nowConnected {
 		d.audioSystem = false
+		d.tvVendorKnown = false
 	}
 	d.mu.Unlock()
 	d.log.Info("cec: adapter state", "phys", s.Phys, "logical", s.Logical)
@@ -209,6 +239,9 @@ func (d *Device) onState(s State) {
 		// (see Handle). The transmit is not acknowledged synchronously,
 		// so the reply, not the ack, is what counts.
 		d.send(New(s.Logical, AddrAudioSystem, OpGiveSystemAudioModeStatus))
+		// Ask the TV for its vendor ID, for the TV-brand quirks (see
+		// vendor.go). Its <Device Vendor ID> reply is handled in Handle.
+		d.send(New(s.Logical, AddrTV, OpGiveDeviceVendorID))
 	case !nowConnected && wasConnected:
 		d.emit(Event{Kind: EventDisconnected})
 	}
@@ -305,24 +338,20 @@ func (d *Device) Handle(m Msg) {
 		if len(m.Operands) < 1 {
 			return
 		}
-		a := Key(m.Operands[0])
-		d.mu.Lock()
-		prev, prevHeld := d.lastKey, d.keyHeld
-		d.lastKey, d.keyHeld = a, true
-		d.mu.Unlock()
-		if prevHeld && prev != a {
-			// A different key without a release in between: release the old one.
-			d.emit(Event{Kind: EventKey, Key: prev, Pressed: false})
-		}
-		d.emit(Event{Kind: EventKey, Key: a, Pressed: true})
+		d.keyDown(Key(m.Operands[0]))
 
 	case OpUserControlReleased, OpVendorRemoteButtonUp:
-		d.mu.Lock()
-		a, held := d.lastKey, d.keyHeld
-		d.keyHeld = false
-		d.mu.Unlock()
-		if held {
-			d.emit(Event{Kind: EventKey, Key: a, Pressed: false})
+		d.keyUp()
+
+	case OpVendorCommandWithID:
+		d.vendorCommandWithID(m, s)
+
+	case OpVendorCommand:
+		d.vendorCommand(m, s)
+
+	case OpDeviceVendorID:
+		if v, ok := vendorFrom(m.Operands); ok && m.Initiator == AddrTV {
+			d.onTVVendor(v)
 		}
 
 	case OpGiveOSDName:
@@ -371,9 +400,8 @@ func (d *Device) Handle(m Msg) {
 		d.emit(Event{Kind: EventStandby})
 
 	case OpFeatureAbort, OpAbort, OpReportPowerStatus, OpReportPhysicalAddr,
-		OpDeviceVendorID, OpCECVersion, OpSetOSDName, OpMenuStatus,
+		OpCECVersion, OpSetOSDName, OpMenuStatus,
 		OpInactiveSource, OpImageViewOn, OpTextViewOn, OpReportFeatures,
-		OpVendorCommand, OpVendorCommandWithID,
 		OpGivePhysicalAddr, OpGiveDeviceVendorID,
 		OpGetCECVersion, OpGiveFeatures, OpSetSystemAudioMode,
 		OpSystemAudioModeStatus:
@@ -383,6 +411,41 @@ func (d *Device) Handle(m Msg) {
 		if !m.Broadcast() && m.Destination == me {
 			d.send(New(me, m.Initiator, OpFeatureAbort, m.Opcode, AbortUnrecognized))
 		}
+	}
+}
+
+// keyDown reports a key press: from <User Control Pressed>, a Samsung
+// <Vendor Remote Button Down> or a Toshiba vendor command.
+func (d *Device) keyDown(k Key) {
+	d.mu.Lock()
+	prev, prevHeld := d.lastKey, d.keyHeld
+	// A Philips TV repeats <User Control Pressed> with no release while a
+	// key is held, and some keys (Info) keep repeating after one press.
+	// Like libcec's PHCommandHandler, release and press again for the
+	// keys that may be held, and drop the repeat of any other.
+	repeat := prevHeld && prev == k && d.tvVendorKnown && d.tvVendor == VendorPhilips
+	if repeat && !philipsRepeatable(k) {
+		d.mu.Unlock()
+		return
+	}
+	d.lastKey, d.keyHeld = k, true
+	d.mu.Unlock()
+	if prevHeld && (prev != k || repeat) {
+		// A different key (or a Philips repeat) without a release in
+		// between: release the old one.
+		d.emit(Event{Kind: EventKey, Key: prev, Pressed: false})
+	}
+	d.emit(Event{Kind: EventKey, Key: k, Pressed: true})
+}
+
+// keyUp reports the release of the key held, if any.
+func (d *Device) keyUp() {
+	d.mu.Lock()
+	k, held := d.lastKey, d.keyHeld
+	d.keyHeld = false
+	d.mu.Unlock()
+	if held {
+		d.emit(Event{Kind: EventKey, Key: k, Pressed: false})
 	}
 }
 
