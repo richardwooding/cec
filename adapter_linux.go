@@ -137,6 +137,24 @@ func Open(path, osdName string) (*Adapter, error) {
 	return a, nil
 }
 
+// ReadPhysAddr reports a CEC device's physical address without opening it
+// as an Adapter: nothing is claimed and nothing is sent on the bus. It is
+// InvalidPhysAddr (f.f.f.f) when no TV is connected to that HDMI port, so
+// on a board with several ports (a Raspberry Pi 4 has two) it tells which
+// one the TV is on.
+func ReadPhysAddr(path string) (PhysAddr, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return InvalidPhysAddr, err
+	}
+	defer func() { _ = f.Close() }()
+	var phys uint16
+	if err := ioctl(f.Fd(), cecAdapGPhysAddr, unsafe.Pointer(&phys)); err != nil {
+		return InvalidPhysAddr, fmt.Errorf("cec: read physical address: %w", err)
+	}
+	return PhysAddr(phys), nil
+}
+
 func (a *Adapter) claim(osdName string) error {
 	var cur cecLogAddrs
 	if err := ioctl(a.fd, cecAdapGLogAddrs, unsafe.Pointer(&cur)); err != nil {

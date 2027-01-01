@@ -70,6 +70,22 @@ the TV shows: the kernel answers the TV's `<Give OSD Name>` with it, and the
 is for your own `Transport`s; if you set it to something else with an
 `Adapter`, the adapter's name still wins and `NewDevice` logs a warning.
 
+### Which HDMI port?
+
+A board can have more than one HDMI port, each with its own CEC device (a
+Raspberry Pi 4 has `/dev/cec0` and `/dev/cec1`). `cec.ReadPhysAddr(path)`
+reads a device's physical address without claiming anything or sending on
+the bus; it is `cec.InvalidPhysAddr` when no TV is connected to that port:
+
+```go
+paths, _ := filepath.Glob("/dev/cec*")
+for _, p := range paths {
+	if pa, err := cec.ReadPhysAddr(p); err == nil && pa != cec.InvalidPhysAddr {
+		fmt.Println("the TV is on", p, "at", pa)
+	}
+}
+```
+
 [`examples/remote`](examples/remote) prints the keys you press:
 
 ```sh
