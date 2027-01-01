@@ -21,7 +21,8 @@ player needs:
 
 - **Remote keys:** the TV forwards its remote's buttons; you get a press and
   a release event for each, as a `cec.Key` (`KeySelect`, `KeyUp`,
-  `KeyRootMenu`, `KeyBack`, `KeyPlay`…).
+  `KeyRootMenu`, `KeyBack`, `KeyPlay`…). Samsung TVs send some buttons,
+  Return among them, as vendor remote buttons; those arrive as keys too.
 - **One Touch Play:** wake the TV and switch it to your input, on demand or
   automatically when the TV is connected (`Options.WakeTV`).
 - **Standby:** put the TV to sleep (`StandbyTV`), and get `EventStandby`
@@ -182,8 +183,10 @@ the bus for the frames they expect. CI runs them on `ubuntu-latest`.
 ## Status
 
 v0.x: the API may still change. Tested on a Raspberry Pi 4 (64-bit
-Raspberry Pi OS) with a Skyworth TV and its remote, and with Samsung TV
-message captures in the unit tests. Reports from other TVs and adapters are
+Raspberry Pi OS) with a Skyworth TV and a Samsung 4K TV (Anynet+) and
+their remotes. On a Samsung, if the remote doesn't reach the Pi, check the
+TV's Universal Remote settings: a device set up there is controlled by
+infrared instead of CEC. Reports from other TVs and adapters are
 welcome.
 
 Written for [tvshell](https://github.com/richardwooding/tvshell), a TV home

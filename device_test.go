@@ -112,6 +112,28 @@ func TestKeyPressRelease(t *testing.T) {
 	}
 }
 
+// A Samsung TV sends Return as <Vendor Remote Button Down> 0x91 (seen on a
+// 2020s Samsung 4K set), and sometimes no Up at all.
+func TestSamsungVendorRemoteButtons(t *testing.T) {
+	d, _, ev := newTestDevice(t, Options{})
+	drain(ev)
+	d.Handle(frame(t, 0x04, OpVendorRemoteButtonDown, 0x91))
+	d.Handle(frame(t, 0x04, OpVendorRemoteButtonUp))
+	d.Handle(frame(t, 0x04, OpVendorRemoteButtonDown, 0x91))
+	d.Handle(frame(t, 0x04, OpUserControlPressed, 0x03)) // Left, no Up before it
+	got := drain(ev)
+	want := []Event{
+		{Kind: EventKey, Key: KeyBack, Pressed: true},
+		{Kind: EventKey, Key: KeyBack, Pressed: false},
+		{Kind: EventKey, Key: KeyBack, Pressed: true},
+		{Kind: EventKey, Key: KeyBack, Pressed: false},
+		{Kind: EventKey, Key: KeyLeft, Pressed: true},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
 func TestKeyChangeWithoutReleaseReleasesPrevious(t *testing.T) {
 	d, _, ev := newTestDevice(t, Options{})
 	drain(ev)
