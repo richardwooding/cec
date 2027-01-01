@@ -10,6 +10,9 @@ type Adapter struct{}
 // Open always fails on non-Linux platforms.
 func Open(path, osdName string) (*Adapter, error) { return nil, ErrUnsupported }
 
+// ReadPhysAddr always fails on non-Linux platforms.
+func ReadPhysAddr(path string) (PhysAddr, error) { return InvalidPhysAddr, ErrUnsupported }
+
 func (*Adapter) Receive(context.Context) (*Msg, *State, error) { return nil, nil, ErrUnsupported }
 func (*Adapter) Transmit(Msg) error                            { return ErrUnsupported }
 func (*Adapter) State() State                                  { return State{Phys: InvalidPhysAddr, Logical: AddrUnregistered} }
