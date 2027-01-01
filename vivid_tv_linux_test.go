@@ -44,17 +44,26 @@ type tvEmu struct {
 // address 0 as a TV. It is closed when the test ends.
 func openTV(t *testing.T, path string) *tvEmu {
 	t.Helper()
-	return openTVWith(t, path, false)
+	return openTVWith(t, path, false, cecVendorIDNone)
+}
+
+// openTVVendor is openTV, but the TV claims its address with the given
+// vendor ID: the kernel broadcasts it with <Device Vendor ID> and answers
+// <Give Device Vendor ID> with it. When the test ends the TV claims its
+// address again with no vendor ID, so later tests find a plain TV.
+func openTVVendor(t *testing.T, path string, vendorID uint32) *tvEmu {
+	t.Helper()
+	return openTVWith(t, path, false, vendorID)
 }
 
 // openTVWithAudioSystem is openTV, but the adapter also claims logical
 // address 5 as an audio system (a TV with a soundbar, on one adapter).
 func openTVWithAudioSystem(t *testing.T, path string) *tvEmu {
 	t.Helper()
-	return openTVWith(t, path, true)
+	return openTVWith(t, path, true, cecVendorIDNone)
 }
 
-func openTVWith(t *testing.T, path string, audioSystem bool) *tvEmu {
+func openTVWith(t *testing.T, path string, audioSystem bool, vendorID uint32) *tvEmu {
 	t.Helper()
 	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CLOEXEC, 0)
 	if err != nil {
@@ -76,6 +85,19 @@ func openTVWith(t *testing.T, path string, audioSystem bool) *tvEmu {
 	if PhysAddr(phys) != 0 {
 		t.Fatalf("TV: %s has physical address %v, want 0.0.0.0 (a vivid HDMI input)", path, PhysAddr(phys))
 	}
+	tv.claim(audioSystem, vendorID)
+	if vendorID != cecVendorIDNone {
+		// Cleanups run last-in first-out: this runs before the close.
+		t.Cleanup(func() { tv.claim(audioSystem, cecVendorIDNone) })
+	}
+	return tv
+}
+
+// claim clears the TV adapter's addresses and claims them afresh.
+func (tv *tvEmu) claim(audioSystem bool, vendorID uint32) {
+	t := tv.t
+	t.Helper()
+	fd := tv.fd
 	// The adapter keeps its addresses between runs: start from scratch.
 	var clear cecLogAddrs
 	if err := ioctl(uintptr(fd), cecAdapSLogAddrs, unsafe.Pointer(&clear)); err != nil {
@@ -84,7 +106,7 @@ func openTVWith(t *testing.T, path string, audioSystem bool) *tvEmu {
 	la := cecLogAddrs{
 		CECVersion:  cecVersion14,
 		NumLogAddrs: 1,
-		VendorID:    cecVendorIDNone,
+		VendorID:    vendorID,
 	}
 	for i := range la.LogAddr {
 		la.LogAddr[i] = cecLogAddrInvalid
@@ -108,7 +130,65 @@ func openTVWith(t *testing.T, path string, audioSystem bool) *tvEmu {
 	if audioSystem && la.LogAddr[1] != byte(AddrAudioSystem) {
 		t.Fatalf("TV: claimed audio system logical address %d, want 5", la.LogAddr[1])
 	}
-	return tv
+}
+
+// playbackLogAddrsNow reads the playback adapter's configuration through
+// a second file handle.
+func playbackLogAddrsNow(t *testing.T, path string) cecLogAddrs {
+	t.Helper()
+	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatalf("open playback adapter: %v", err)
+	}
+	defer func() { _ = unix.Close(fd) }()
+	var la cecLogAddrs
+	if err := ioctl(uintptr(fd), cecAdapGLogAddrs, unsafe.Pointer(&la)); err != nil {
+		t.Fatalf("playback: get log addrs: %v", err)
+	}
+	return la
+}
+
+// restorePlayback leaves the playback adapter claimed as logical address
+// 4 with no vendor ID, the configuration Open asks for. Claiming right
+// after an address was dropped can find vivid still answering polls for
+// it, so the claim falls back to the next playback address (4, 8, ...):
+// claim again until it lands on 4. The kernel refuses with EBUSY while
+// it is still claiming, e.g. right after a replug; that is retried too.
+func restorePlayback(t *testing.T, path string) {
+	t.Helper()
+	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CLOEXEC, 0) // blocking: S_LOG_ADDRS waits for the claim
+	if err != nil {
+		t.Errorf("open playback adapter: %v", err)
+		return
+	}
+	defer func() { _ = unix.Close(fd) }()
+	deadline := time.Now().Add(vividRestoreTimeout)
+	for {
+		var cur cecLogAddrs
+		if err := ioctl(uintptr(fd), cecAdapGLogAddrs, unsafe.Pointer(&cur)); err != nil {
+			t.Errorf("playback: get log addrs: %v", err)
+			return
+		}
+		if cur.NumLogAddrs == 1 && cur.LogAddr[0] == byte(AddrPlayback1) && cur.VendorID == cecVendorIDNone {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("playback: could not restore logical address 4 with no vendor ID (have %d, vendor %#x)",
+				cur.LogAddr[0], cur.VendorID)
+			return
+		}
+		var clear cecLogAddrs
+		la := playbackLogAddrs(vividOSDName, cecVendorIDNone)
+		err := ioctl(uintptr(fd), cecAdapSLogAddrs, unsafe.Pointer(&clear))
+		if err == nil {
+			err = ioctl(uintptr(fd), cecAdapSLogAddrs, unsafe.Pointer(&la))
+		}
+		if err != nil && !errors.Is(err, unix.EBUSY) {
+			t.Errorf("playback: set log addrs: %v", err)
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // transmit sends m from the TV and fails the test unless the bus

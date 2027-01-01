@@ -18,3 +18,4 @@ func (*Adapter) Transmit(Msg) error                            { return ErrUnsup
 func (*Adapter) State() State                                  { return State{Phys: InvalidPhysAddr, Logical: AddrUnregistered} }
 func (*Adapter) Close() error                                  { return nil }
 func (*Adapter) OSDName() string                               { return "" }
+func (*Adapter) SetVendorID(uint32) error                      { return ErrUnsupported }
