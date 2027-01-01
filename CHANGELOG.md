@@ -25,7 +25,18 @@
   only; Samsung (v0.1.5) is the only brand tried on a real TV.
 - `scripts/test-vivid.sh` takes `VOLUME_PREFIX` for its cache volumes.
 
-## v0.1.3 (unreleased)
+## v0.1.5
+
+- Samsung: `<Vendor Remote Button Down/Up>`, which a Samsung (Anynet+)
+  sends for some buttons, Return among them, now arrive as key presses
+  and releases, as libcec reads them. Tried on a Samsung 4K TV.
+
+## v0.1.4
+
+- `ReadPhysAddr` reads which HDMI port the adapter is on (its physical
+  address) without claiming a logical address.
+
+## v0.1.3
 
 - Volume: `Device.VolumeUp`, `VolumeDown` and `Mute` send the volume keys
   (a `<User Control Pressed>`/`<User Control Released>` pair) to the audio
